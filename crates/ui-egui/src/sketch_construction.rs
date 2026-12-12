@@ -375,6 +375,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
     let Some(p) = params(app, t, pointer, true) else { return };
     let state = crate::open_meshing::session_world(&app.session);
     let Some(ss) = app.session.active_sketch.and_then(|sid| state.sketch(sid)) else { return };
+    let dash_grid = Some(crate::tools::sketch_dash_grid_ctx(app, proj));
     let Ok(lines) = construction_line_solutions(&ss.sketch, &p, mode) else { return };
     let chosen = construction_line_choice(&lines, &p).ok();
     let tokens = solidcraft_theme::Tokens::get();
@@ -410,7 +411,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         };
         let stroke =
             Stroke::new(if selected { 2.0 } else { 1.0 }, if selected { tokens.preview_new } else { tokens.sketch_accent.gamma_multiply(0.35) });
-        crate::tools::paint_sketch_path(&points, if selected { style } else { 3 }, phase, painter, proj, stroke);
+        crate::tools::paint_sketch_path(&points, if selected { style } else { 3 }, phase, painter, proj, stroke, dash_grid);
     }
     // After a segment's first click, its end's coordinates in grey beside the pointer, as the Line
     // tool shows them (#15618).

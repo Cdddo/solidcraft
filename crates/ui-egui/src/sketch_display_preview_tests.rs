@@ -210,7 +210,7 @@ fn slot_preview_matches_every_committed_side_and_cap() {
         let ctx = egui::Context::default();
         let proj = projection(2.0);
         let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(proj.rect), ..Default::default() }, |ui| {
-            super::paint_preview_curve(preview.clone(), &Plane::XY, ui.painter(), &proj, egui::Stroke::new(1.5, egui::Color32::WHITE), 0);
+            super::paint_preview_curve(preview.clone(), &Plane::XY, ui.painter(), &proj, egui::Stroke::new(1.5, egui::Color32::WHITE), 0, None);
         });
         output.textures_delta.clear();
         assert_eq!(
@@ -277,7 +277,7 @@ fn typed_small_slot_width_preview_matches_the_final_click() {
         let cad_values::Seg2::Arc { radius, .. } = committed.segs(1)[0] else { panic!("missing slot cap") };
         assert!((radius - 0.00005).abs() < 1e-10, "{command}: the typed width determines the cap radius");
         let mut output = ctx.run_ui(input(), |ui| {
-            super::paint_preview_curve(committed.clone(), &Plane::XY, ui.painter(), &proj, egui::Stroke::new(1.5, egui::Color32::WHITE), 0);
+            super::paint_preview_curve(committed.clone(), &Plane::XY, ui.painter(), &proj, egui::Stroke::new(1.5, egui::Color32::WHITE), 0, None);
         });
         output.textures_delta.clear();
         let expected = paths(output);

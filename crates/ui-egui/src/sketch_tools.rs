@@ -2803,6 +2803,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
     let Some(sid) = active_sketch(app) else { return };
     let st = crate::open_meshing::session_world(&app.session);
     let Some(ss) = st.sketch(sid) else { return };
+    let dash_grid = Some(crate::tools::sketch_dash_grid_ctx(app, proj));
     let to = |p: Vec2| proj.to_screen(ss.plane.to_world(p));
     let tk = solidcraft_theme::Tokens::get();
     if let Some(crate::viewport::Hit::SketchCurve { sketch, id, point, .. }) = &app.viewport.hover {
@@ -2811,7 +2812,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             .or_else(|| trim_hover_piece_3d(app, *sketch, id, *point));
         if let Some(world) = trim_world {
             // In the error colour, thicker than a hover: it is what the click deletes.
-            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(4.5, tk.error));
+            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(4.5, tk.error), None);
         }
         // Extend preview: the line or arc that would be added (or the end that would move).
         let extend_world = extend_preview_piece(app, *sketch, id)
@@ -2819,7 +2820,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             .or_else(|| extend_preview_piece_3d(app, *sketch, id, *point));
         if let Some(world) = extend_world {
             // Draw the preview extension line using preview_new color (same as fillet/chamfer preview)
-            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.0, tk.preview_new.gamma_multiply(0.9)));
+            crate::tools::paint_sketch_path(&world, 0, 0.0, painter, proj, Stroke::new(2.0, tk.preview_new.gamma_multiply(0.9)), None);
         }
     }
     let stroke = Stroke::new(1.5, tk.sketch_accent);
@@ -2844,7 +2845,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
     let faint = Stroke::new(1.0, tk.sketch_accent.gamma_multiply(0.6));
     let mode = crate::sketch_palette::mode(app);
     for w in t.pts.windows(2) {
-        crate::tools::paint_sketch_path(&[ss.plane.to_world(w[0].0), ss.plane.to_world(w[1].0)], mode, 0.0, painter, proj, faint);
+        crate::tools::paint_sketch_path(&[ss.plane.to_world(w[0].0), ss.plane.to_world(w[1].0)], mode, 0.0, painter, proj, faint, dash_grid);
     }
     // Placing a conic's apex: the curve is the preview, and the two tangent legs it is built
     // from are a faint guide. A full-strength cursor rubber band here read as a straight line
@@ -2854,18 +2855,18 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         let hw = ss.plane.to_world(*h);
         if legs {
             if let Some(first) = t.pts.first() {
-                crate::tools::paint_sketch_path(&[ss.plane.to_world(first.0), hw], mode, 0.0, painter, proj, faint);
+                crate::tools::paint_sketch_path(&[ss.plane.to_world(first.0), hw], mode, 0.0, painter, proj, faint, dash_grid);
             }
-            crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, faint);
+            crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, faint, dash_grid);
         } else if crate::sketch_line_arc::in_arc_mode(t) {
             // The Line tool switched to tangent arcs: the arc a click makes, or (straight ahead,
             // where there is none) only a faint guide.
             match crate::sketch_line_arc::preview_arc(&ss.sketch, t, *h) {
-                Some(arc) => crate::tools::paint_preview_curve(arc, &ss.plane, painter, proj, stroke, mode),
-                None => crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, faint),
+                Some(arc) => crate::tools::paint_preview_curve(arc, &ss.plane, painter, proj, stroke, mode, dash_grid),
+                None => crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, faint, dash_grid),
             }
         } else {
-            crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, stroke);
+            crate::tools::paint_sketch_path(&[ss.plane.to_world(last.0), hw], mode, 0.0, painter, proj, stroke, dash_grid);
         }
     }
     if let Some(hover) = t.hover.as_ref()
@@ -2877,7 +2878,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             crate::sketch_dims::locked_value(app, t, "Width"),
         )
     {
-        crate::tools::paint_preview_curve(curve, &ss.plane, painter, proj, stroke, crate::sketch_palette::mode(app));
+        crate::tools::paint_preview_curve(curve, &ss.plane, painter, proj, stroke, crate::sketch_palette::mode(app), dash_grid);
     }
     // Picked curves and points highlighted with normal selection styling.
     let mut display_budget = solidcraft_engine::render::SamplingBudget::new(32_768, 65_536);
@@ -2886,7 +2887,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
             crate::tools::highlight_curve(&ss.sketch, ci, &ss.plane, painter, proj, &mut display_budget);
         } else if let Some(w) = ss.sketch.wire_index(id).and_then(|wi| ss.sketch.wires.get(wi)) {
             let sel = Stroke::new(3.5, solidcraft_theme::Tokens::view().sel_edge);
-            crate::tools::paint_sketch_path(&w.pts, 0, 0.0, painter, proj, sel);
+            crate::tools::paint_sketch_path(&w.pts, 0, 0.0, painter, proj, sel, None);
         } else if let Some(sp) = ss.sketch.resolve_point(id).and_then(|pi| ss.sketch.point(pi)).and_then(to) {
             crate::tools::highlight_point(painter, sp);
         } else if let Ok(pick) = serde_json::from_str::<Value>(id)
@@ -2899,7 +2900,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
                 crate::tools::highlight_curve(&ext.sketch, ci, &ext.plane, painter, proj, &mut display_budget);
             } else if let Some(w) = ext.sketch.wire_index(curve).and_then(|wi| ext.sketch.wires.get(wi)) {
                 let sel = Stroke::new(3.5, solidcraft_theme::Tokens::view().sel_edge);
-                crate::tools::paint_sketch_path(&w.pts, 0, 0.0, painter, proj, sel);
+                crate::tools::paint_sketch_path(&w.pts, 0, 0.0, painter, proj, sel, None);
             }
         }
     }
@@ -3132,6 +3133,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
         DETACH_PREVIEW.with(|c| *c.borrow_mut() = None);
         return;
     };
+    let dash_grid = Some(crate::tools::sketch_dash_grid_ctx(app, proj));
     // The badge's side, from Preferences › Sketch (#10794); 15 px at the default.
     let glyph = glyph_px(app.preferences.constraint_glyph_scale);
     let scale = glyph / GLYPH;
@@ -3226,7 +3228,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
     // A hovered Fix glyph of fixed geometry lights that geometry up.
     match hovered_fixed {
         Some(Fixed::Curve(ci)) => {
-            crate::tools::paint_curve(&ss.sketch, ci, &ss.plane, painter, proj, Stroke::new(3.0, tk.accent.gamma_multiply(0.7)), &mut display_budget);
+            crate::tools::paint_curve(&ss.sketch, ci, &ss.plane, painter, proj, Stroke::new(3.0, tk.accent.gamma_multiply(0.7)), &mut display_budget, dash_grid);
         }
         Some(Fixed::Point(pi)) => {
             if let Some(q) = ss.sketch.point(pi).and_then(|q| proj.to_screen(ss.plane.to_world(q))) {
@@ -3247,7 +3249,7 @@ fn glyphs(app: &SolveApp, painter: &egui::Painter, proj: &Proj, hover: Option<Po
             },
         );
         for ci in cs {
-            crate::tools::paint_curve(&ss.sketch, ci, &ss.plane, painter, proj, Stroke::new(3.0, tk.accent.gamma_multiply(0.7)), &mut display_budget);
+            crate::tools::paint_curve(&ss.sketch, ci, &ss.plane, painter, proj, Stroke::new(3.0, tk.accent.gamma_multiply(0.7)), &mut display_budget, dash_grid);
         }
         for pi in ps {
             if let Some(q) = ss.sketch.point(pi).and_then(|q| proj.to_screen(ss.plane.to_world(q))) {

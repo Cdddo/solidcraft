@@ -681,6 +681,15 @@ pub fn sketch_grid_step_with(half_height: f64, ctx: GridDrawContext) -> (f64, f6
     (grid_drawn_step(half_height, ctx), minor / fine_divisor)
 }
 
+/// Length snap step for 3D manipulator drags at this zoom, in model millimetres.
+///
+/// Uses the sketch grid's finer lattice (`sketch_grid_step_with`'s second value): the same step as
+/// sketch point placement between drawn crossings, so moves and offsets feel like sketch snaps without
+/// jumping on the old 1-2-5 ladder.
+pub fn manipulator_snap_step(half_height: f64, ctx: GridDrawContext) -> f64 {
+    sketch_grid_step_with(half_height, ctx).1
+}
+
 /// The crossing of the drawn grid's lines nearest `p`, when the pointer means that crossing:
 /// the point the user can see and means (#7114).
 ///
@@ -2636,6 +2645,23 @@ mod tests {
     fn the_crossing_of_the_grid_does_not_take_a_pointer_more_than_two_fine_steps_away() {
         let p = sketch_grid_point(Vec2::new(21.2, 20.0), 5.0, 0.5);
         assert!(p.dist(Vec2::new(21.0, 20.0)) < 1e-9, "the point lands at {p:?}");
+    }
+
+    /// 3D manipulator length snaps use the sketch fine lattice, not a 1-2-5 ladder.
+    #[test]
+    fn manipulator_snap_step_uses_the_sketch_fine_lattice() {
+        let ctx = GridDrawContext::default();
+        assert!((manipulator_snap_step(10.0, ctx) - 0.1).abs() < 1e-12);
+        assert!((manipulator_snap_step(40.0, ctx) - 0.1).abs() < 1e-12);
+        assert!((manipulator_snap_step(400.0, ctx) - 1.0).abs() < 1e-12);
+        assert!(manipulator_snap_step(400.0, ctx) > manipulator_snap_step(40.0, ctx));
+    }
+
+    #[test]
+    fn manipulator_snap_step_follows_grid_subdivision_factor() {
+        let ladder = GridLadder::sanitized(1.0, 5);
+        let ctx = GridDrawContext { ladder, viewport_height_px: 0.0 };
+        assert!((manipulator_snap_step(10.0, ctx) - 0.2).abs() < 1e-12);
     }
 
     /// The nested cross-fade: while the finer level still draws its own lines, the crossings the

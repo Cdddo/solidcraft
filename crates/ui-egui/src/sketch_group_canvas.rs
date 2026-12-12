@@ -58,6 +58,7 @@ pub(crate) fn paint(
     taken: &[Pos2],
 ) -> Option<(String, Pos2)> {
     let sk = &ss.sketch;
+    let dash_grid = Some(crate::tools::sketch_dash_grid_ctx(app, proj));
     if sk.groups.is_empty() {
         DRAWN.with(|d| d.borrow_mut().clear());
         return None;
@@ -93,7 +94,7 @@ pub(crate) fn paint(
         let mut budget = solidcraft_engine::render::SamplingBudget::new(32_768, 65_536);
         let outline = Stroke::new(6.0, tk.sketch_group.gamma_multiply(0.3));
         for curve in group.curves.iter().chain(std::iter::once(&group.axis)).filter_map(|id| index.get(id.as_str())) {
-            crate::tools::paint_curve(sk, *curve, &ss.plane, painter, proj, outline, &mut budget);
+            crate::tools::paint_curve(sk, *curve, &ss.plane, painter, proj, outline, &mut budget, dash_grid);
         }
     }
     for (id, at) in &drawn {

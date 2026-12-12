@@ -1671,6 +1671,7 @@ pub(crate) fn paint_preview_curve(
     proj: &Proj,
     stroke: Stroke,
     mode: u8,
+    grid_ctx: Option<solidcraft_engine::view::GridDrawContext>,
 ) {
     for curve in &mut sketch.curves {
         let line = matches!(curve.kind, solidcraft_engine::sketch::CurveKind::Line { .. });
@@ -1680,14 +1681,28 @@ pub(crate) fn paint_preview_curve(
     }
     let mut budget = solidcraft_engine::render::SamplingBudget::new(4096, 65_536);
     for index in 0..sketch.curves.len() {
-        paint_curve(&sketch, index, plane, painter, proj, stroke, &mut budget);
+        paint_curve(&sketch, index, plane, painter, proj, stroke, &mut budget, grid_ctx);
     }
     crate::scenario::publish_count("tool_preview_curves", sketch.curves.len() as f64);
 }
 
 /// `phase` is where a dashed path's pattern stands at its first point (see
 /// [`crate::viewport::sketch_segments`]).
-pub(crate) fn paint_sketch_path(points: &[cad_values::Vec3], mode: u8, phase: f64, painter: &egui::Painter, proj: &Proj, stroke: Stroke) {
+/// Grid spacing for dashed sketch previews from Graphics preferences.
+pub(crate) fn sketch_dash_grid_ctx(app: &SolveApp, proj: &Proj) -> solidcraft_engine::view::GridDrawContext {
+    let viewport_px = f64::from(proj.rect.height().max(1.0)) * f64::from(app.viewport.pixels_per_point());
+    crate::prefs::grid_draw_context(&app.preferences, viewport_px)
+}
+
+pub(crate) fn paint_sketch_path(
+    points: &[cad_values::Vec3],
+    mode: u8,
+    phase: f64,
+    painter: &egui::Painter,
+    proj: &Proj,
+    stroke: Stroke,
+    grid_ctx: Option<solidcraft_engine::view::GridDrawContext>,
+) {
     if mode == 0 {
         let screen: Vec<_> = points.iter().filter_map(|point| proj.to_screen(*point)).collect();
         if screen.len() >= 2 {
@@ -1695,7 +1710,8 @@ pub(crate) fn paint_sketch_path(points: &[cad_values::Vec3], mode: u8, phase: f6
         }
         return;
     }
-    let unit = solidcraft_engine::view::grid_step(proj.cam.half_height()).0;
+    let ctx = grid_ctx.unwrap_or_default();
+    let unit = ctx.grid_step(proj.cam.half_height()).0;
     for (a, b) in crate::viewport::sketch_segments(points, mode, unit, phase) {
         if let (Some(a), Some(b)) = (proj.to_screen(a), proj.to_screen(b)) {
             painter.line_segment([a, b], stroke);
@@ -1711,8 +1727,9 @@ pub(crate) fn paint_curve(
     proj: &Proj,
     stroke: Stroke,
     budget: &mut solidcraft_engine::render::SamplingBudget,
+    grid_ctx: Option<solidcraft_engine::view::GridDrawContext>,
 ) {
-    paint_curve_placed(sketch, index, plane, painter, proj, stroke, budget, None);
+    paint_curve_placed(sketch, index, plane, painter, proj, stroke, budget, None, grid_ctx);
 }
 
 /// [`paint_curve`], with each piece moved by `placed` first (the Insert SVG/DXF window's
@@ -1727,10 +1744,11 @@ pub(crate) fn paint_curve_placed(
     stroke: Stroke,
     budget: &mut solidcraft_engine::render::SamplingBudget,
     placed: Option<&dyn Fn(cad_values::Seg2) -> cad_values::Seg2>,
+    grid_ctx: Option<solidcraft_engine::view::GridDrawContext>,
 ) {
     for part in crate::sketch_display::curve_with_budget_placed(sketch, index, plane, proj, painter.ctx().pixels_per_point(), budget, placed).parts {
         let (mode, phase) = crate::sketch_display::stroke_pattern(sketch, index, plane, &part);
-        paint_sketch_path(&part, mode, phase, painter, proj, stroke);
+        paint_sketch_path(&part, mode, phase, painter, proj, stroke, grid_ctx);
     }
 }
 
@@ -1974,7 +1992,7 @@ pub(crate) fn highlight_curve(
     budget: &mut solidcraft_engine::render::SamplingBudget,
 ) {
     let tk = solidcraft_theme::Tokens::view();
-    paint_curve(sk, ci, plane, painter, proj, Stroke::new(3.5, tk.sel_edge), budget);
+    paint_curve(sk, ci, plane, painter, proj, Stroke::new(3.5, tk.sel_edge), budget, None);
 }
 
 /// Highlight an affected sketch point or center with the viewport's normal selection style.
@@ -2046,6 +2064,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         return crate::sketch_tools::preview(app, t, painter, proj);
     }
     let Some(sid) = app.session.active_sketch else { return };
+    let dash_grid = Some(sketch_dash_grid_ctx(app, proj));
     let st = crate::open_meshing::session_world(&app.session);
     let Some(ss) = st.sketch(sid) else { return };
     let to = |p: Vec2| proj.to_screen(ss.plane.to_world(p));
@@ -2095,7 +2114,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
                     };
                     if let Some(dir) = dir {
                         let span = app.cam.half_height() * 2.0;
-                        paint_sketch_path(&[-dir * span, dir * span], 0, 0.0, painter, proj, curve_stroke);
+                        paint_sketch_path(&[-dir * span, dir * span], 0, 0.0, painter, proj, curve_stroke, None);
                     }
                 } else if let Some(sp) = external_pick_screen_pos(app, &v, proj) {
                     highlight_point(painter, sp);
@@ -2130,7 +2149,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
     let h = crate::sketch_dims::shown(app, t, hover);
     if let Some(corners) = polygon_outline(t, h, crate::sketch_dims::locked_value(app, t, "Sides").unwrap_or(6.0)) {
         let outline: Vec<_> = corners.iter().map(|c| ss.plane.to_world(*c)).collect();
-        paint_sketch_path(&outline, crate::sketch_palette::mode(app), 0.0, painter, proj, stroke);
+        paint_sketch_path(&outline, crate::sketch_palette::mode(app), 0.0, painter, proj, stroke, dash_grid);
         crate::scenario::publish_count("polygon_preview_edges", (corners.len() - 1) as f64);
         if t.cmd == "sketch.polygon.edge" {
             return;
@@ -2144,12 +2163,12 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         crate::sketch_dims::locked_value(app, t, "Rho"),
         crate::sketch_dims::locked_value(app, t, "Width"),
     ) {
-        paint_preview_curve(curve, &ss.plane, painter, proj, stroke, crate::sketch_palette::mode(app));
+        paint_preview_curve(curve, &ss.plane, painter, proj, stroke, crate::sketch_palette::mode(app), dash_grid);
         return;
     }
     let pts: Vec<Vec2> = t.pts.iter().map(|p| p.0).collect();
     let line = |a: Vec2, b: Vec2| {
-        paint_sketch_path(&[ss.plane.to_world(a), ss.plane.to_world(b)], crate::sketch_palette::mode(app), 0.0, painter, proj, stroke);
+        paint_sketch_path(&[ss.plane.to_world(a), ss.plane.to_world(b)], crate::sketch_palette::mode(app), 0.0, painter, proj, stroke, dash_grid);
     };
     match (t.cmd, pts.as_slice()) {
         ("sketch.line", [.., last]) => {
@@ -2165,7 +2184,7 @@ pub fn preview(app: &SolveApp, t: &Tool, painter: &egui::Painter, proj: &Proj) {
         ("sketch.rectangle.rounded", [a]) => {
             let r = crate::sketch_dims::rounded_radius(app, t, *a, h);
             let outline: Vec<_> = rounded_outline(*a, h, r).into_iter().map(|q| ss.plane.to_world(q)).collect();
-            paint_sketch_path(&outline, crate::sketch_palette::mode(app), 0.0, painter, proj, stroke);
+            paint_sketch_path(&outline, crate::sketch_palette::mode(app), 0.0, painter, proj, stroke, dash_grid);
         }
         ("sketch.rectangle.three_point", [a, b]) if crate::sketch_dims::square_rectangle(t) => {
             if let Some(corners) = solidcraft_engine::kernel::affine::rectangle_three_point([a.x, a.y], [b.x, b.y], [h.x, h.y], true) {
