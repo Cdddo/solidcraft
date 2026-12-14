@@ -1960,7 +1960,7 @@ fn cmd_snapshot(args: &[String]) -> Result<(), String> {
         Some(cam) => cam,
         None => solidcraft_engine::view::home_camera(&s).map_err(|e| e.to_string())?,
     };
-    let guides = Guides { grid: !args.iter().any(|a| a == "--no-grid"), axes: !args.iter().any(|a| a == "--no-axes") };
+    let guides = Guides { grid: !args.iter().any(|a| a == "--no-grid"), axes: !args.iter().any(|a| a == "--no-axes"), viewport_height_px: h };
     let mut scene = solidcraft_engine::view::scene_with_guides(&s, &cam, &s.section, guides).map_err(|e| e.to_string())?;
     // `--transparent`: drawn over black and over white and the alpha recovered; else once, as before.
     let png = if args.iter().any(|a| a == "--transparent") {
