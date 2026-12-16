@@ -460,9 +460,10 @@ pub fn grid_plane(back: Vec3, last: GridPlane) -> GridPlane {
 }
 
 /// How wide the cross-fade between two grid levels is, in powers of ten of the view's height
-/// (#9570): about 19% of zoom either side of the switch. The switches are at least
-/// `log10(2)` apart, so two cross-fades never overlap.
-const GRID_LEVEL_BLEND: f64 = 0.15;
+/// (#9570): 0.2 decades, about 26% of zoom either side of the switch. On the uniform ladder
+/// neighbouring levels are a factor `n` apart, so the switches are `log10(n)` apart, and `n`
+/// is at least 2: two cross-fades never overlap while this is below `log10(2)`.
+const GRID_LEVEL_BLEND: f64 = 0.2;
 
 /// One level of the drawn grid: its spacing and how strongly it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -482,8 +483,9 @@ struct GridBlend {
     hi: f64,
     /// 0..1 through the cross-fade; the switch of [`grid_step`] is at 0.5.
     s: f64,
-    /// Whether the coarser step is a whole multiple of the finer one (1 to 2, 5 to 10), so that
-    /// every coarser line is also a finer one. From 2 to 5 it is not.
+    /// Whether the coarser step is a whole multiple of the finer one, so that every coarser line
+    /// is also a finer one. [`grid_blend`] always sets this; `false` is kept for ladders whose
+    /// levels do not nest.
     nested: bool,
 }
 
@@ -495,11 +497,12 @@ impl GridBlend {
 
     /// How strongly the lines only one of the two levels has are drawn (finer, coarser).
     ///
-    /// Nested levels cross-fade as their shares do. Levels that do not nest (2 and 5: lines at
-    /// 0, 2, 4, 5, 6, 8, 10 mm) look restless drawn together, so the finer level's own lines fade
-    /// out over the first half of the cross-fade and the coarser level's own lines fade in over
-    /// the second: the two are never seen at once. The lines both share (every 10 mm, the finer
-    /// level's major lines) stay at full strength throughout, so the grid never goes blank.
+    /// Nested levels cross-fade as their shares do. Levels that do not nest look restless drawn
+    /// together, so the finer level's own lines fade out over the first half of the cross-fade
+    /// and the coarser level's own lines fade in over the second: the two are never seen at
+    /// once. The lines both share (the finer level's major lines) stay at full strength
+    /// throughout, so the grid never goes blank. That path is kept for ladders whose levels do
+    /// not nest.
     fn own(&self) -> (f32, f32) {
         if self.nested {
             let hi = self.share_hi();
@@ -543,11 +546,11 @@ fn grid_blend(half_height: f64, ctx: GridDrawContext) -> Option<GridBlend> {
 
 /// The grid levels drawn for a view of the given half height (#9570).
 ///
-/// [`grid_step`] switches the spacing in a step (1, 2, 5 times a power of ten), so the whole grid
+/// [`grid_step`] switches the spacing in a step (by the ladder's uniform factor), so the whole grid
 /// used to swap at once as the view zoomed through a switch, popping over and over while
 /// scrolling. Near a switch the drawn grid now cross-fades: the outgoing and incoming levels are
-/// both drawn, weighted by how far the zoom is through the switch (from 2 to 5 one after the
-/// other, see [`grid_lines`]). Away from a switch only the level [`grid_step`] gives is drawn, at
+/// both drawn, weighted by how far the zoom is through the switch. Away from a switch only the
+/// level [`grid_step`] gives is drawn, at
 /// full strength, so the grid looks as it did. The level with the larger weight is [`grid_step`]'s.
 /// Sketch snapping uses the lines on screen ([`grid_drawn_step`]): that finer level through the
 /// whole of a nested cross-fade, and [`grid_step`]'s minor away from one.
@@ -586,7 +589,7 @@ pub struct GridLineAt {
 /// the grid's centre on that axis, measured from the plane's origin; the lines reach `reach`
 /// either side of it, at most `cap` steps of each level. A line two levels share is drawn once,
 /// with their weights added; a line only one level has is drawn as strongly as that level's own
-/// lines, which from 2 to 5 fade one after the other, never both at once.
+/// lines, which cross-fade together with their level's share.
 pub fn grid_lines(half_height: f64, at: f64, reach: f64, cap: i64) -> Vec<GridLineAt> {
     grid_lines_with(half_height, at, reach, cap, GridDrawContext::default())
 }
@@ -640,10 +643,10 @@ pub fn grid_lines_with(half_height: f64, at: f64, reach: f64, cap: i64, ctx: Gri
 ///
 /// Away from a cross-fade it is the step of the level the grid is drawn at. In a cross-fade that
 /// level is the one with the bigger weight, and its lines are drawn as long as it has lines of
-/// its own: the levels 2 and 5 do not nest, so each of them fades its own lines out over its
-/// half of the cross-fade, and at the middle of it only the lines the two share (every 10 mm)
-/// are drawn. The crossings the user can see are then those, and there is no crossing at 5 mm
-/// to snap to.
+/// its own. Neighbouring levels of the uniform ladder nest, so in a cross-fade the finer level
+/// keeps its own lines and the step is that finer level for the whole fade. Where levels do not
+/// nest, each fades its own lines out over its half of the cross-fade, and at the middle of it
+/// only the lines the two share are drawn.
 fn grid_drawn_step(half_height: f64, ctx: GridDrawContext) -> f64 {
     let (minor, _) = ctx.grid_step(half_height);
     let Some(b) = grid_blend(half_height, ctx) else {
@@ -662,9 +665,8 @@ fn grid_drawn_step(half_height: f64, ctx: GridDrawContext) -> f64 {
 
 /// The step of the lines two levels of a cross-fade share: the lines both of them draw.
 ///
-/// The levels that nest (1 and 2, 5 and 10) share the lines of the coarser one. The levels that
-/// do not nest (2 and 5) share only the lines every 10 mm, which is the finer level's major
-/// step.
+/// Nested levels share the lines of the coarser one. Levels that do not nest share only the
+/// finer level's major lines, a case kept for ladders whose levels do not nest.
 fn grid_shared_step(b: &GridBlend) -> f64 {
     if b.nested { b.hi } else { b.lo * (b.hi / b.lo) }
 }
