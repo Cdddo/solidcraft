@@ -460,10 +460,10 @@ pub fn grid_plane(back: Vec3, last: GridPlane) -> GridPlane {
 }
 
 /// How wide the cross-fade between two grid levels is, in powers of ten of the view's height
-/// (#9570): 0.2 decades, about 26% of zoom either side of the switch. On the uniform ladder
+/// (#9570): 0.3 decades, about 41% of zoom either side of the switch. On the uniform ladder
 /// neighbouring levels are a factor `n` apart, so the switches are `log10(n)` apart, and `n`
-/// is at least 2: two cross-fades never overlap while this is below `log10(2)`.
-const GRID_LEVEL_BLEND: f64 = 0.2;
+/// is at least 2: two cross-fades never overlap while this is below `log10(2)` (about 0.301).
+const GRID_LEVEL_BLEND: f64 = 0.3;
 
 /// One level of the drawn grid: its spacing and how strongly it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
